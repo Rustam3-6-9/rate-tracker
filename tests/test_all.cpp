@@ -2,8 +2,13 @@
 
 #include <QtTest>
 #include <QStringList>
+#include <QHostAddress>
+#include <QTcpSocket>
+#include <limits>
+#include <QElapsedTimer>
 #include "common/Protocol.h"
 #include "server/RateApi.h"
+#include "server/Server.h"
 
 static Quote findQuote(const QVector<Quote> &quotes, const QString &symbol)
 {
@@ -12,6 +17,71 @@ static Quote findQuote(const QVector<Quote> &quotes, const QString &symbol)
             return quote;
     }
     return Quote();
+}
+
+static QHash<QString, Quote> sampleQuotes()
+{
+    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-22T12:00:00Z"), Qt::ISODate);
+    QHash<QString, Quote> quotes;
+
+    Quote usd;
+    usd.symbol = QStringLiteral("USD");
+    usd.usd = 1.0;
+    usd.rub = 92.5;
+    usd.ts = ts;
+    quotes.insert(usd.symbol, usd);
+
+    Quote rub;
+    rub.symbol = QStringLiteral("RUB");
+    rub.usd = 1.0 / 92.5;
+    rub.rub = 1.0;
+    rub.ts = ts;
+    quotes.insert(rub.symbol, rub);
+
+    Quote eur;
+    eur.symbol = QStringLiteral("EUR");
+    eur.usd = 100.0 / 92.5;
+    eur.rub = 100.0;
+    eur.ts = ts;
+    quotes.insert(eur.symbol, eur);
+
+    Quote btc;
+    btc.symbol = QStringLiteral("BTC");
+    btc.usd = 45365.0;
+    btc.rub = 3742589.0;
+    btc.ts = ts;
+    quotes.insert(btc.symbol, btc);
+
+    Quote zero;
+    zero.symbol = QStringLiteral("ZERO");
+    zero.usd = 0.0;
+    zero.rub = 1.0;
+    zero.ts = ts;
+    quotes.insert(zero.symbol, zero);
+
+    return quotes;
+}
+
+static bool sendMessage(QTcpSocket &socket, const QByteArray &line)
+{
+    if (socket.write(line) != line.size())
+        return false;
+    return socket.waitForBytesWritten(3000);
+}
+
+static bool readMessage(QTcpSocket &socket, RateMessage &message)
+{
+    QByteArray buffer;
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 5000) {
+        buffer.append(socket.readAll());
+        const QList<QByteArray> lines = Protocol::takeLines(buffer);
+        if (!lines.isEmpty())
+            return Protocol::decodeMessage(lines.first(), message);
+        QTest::qWait(10);
+    }
+    return false;
 }
 
 void TestAll::initTestCase() {}
@@ -273,7 +343,7 @@ void TestAll::escapedNewlines()
 
 void TestAll::parseCryptoValid()
 {
-    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-23T12:00:00Z"), Qt::ISODate);
+    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-22T12:00:00Z"), Qt::ISODate);
     const QByteArray json = R"({
         "bitcoin": {"usd": 45365, "rub": 3742589},
         "ethereum": {"usd": 1474.79, "rub": 121670},
@@ -294,7 +364,7 @@ void TestAll::parseCryptoValid()
 
 void TestAll::parseCryptoSkipsBadEntries()
 {
-    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-23T12:00:00Z"), Qt::ISODate);
+    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-22T12:00:00Z"), Qt::ISODate);
     const QByteArray json = R"({
         "bitcoin": {"usd": 45365, "rub": 3742589},
         "dogecoin": {"usd": 0.1, "rub": 8},
@@ -326,13 +396,13 @@ void TestAll::parseCryptoInvalid_data()
 void TestAll::parseCryptoInvalid()
 {
     QFETCH(QByteArray, json);
-    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-23T12:00:00Z"), Qt::ISODate);
+    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-22T12:00:00Z"), Qt::ISODate);
     QCOMPARE(int(RateApi::parseCrypto(json, ts).size()), 0);
 }
 
 void TestAll::parseFiatNominal()
 {
-    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-23T12:00:00Z"), Qt::ISODate);
+    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-22T12:00:00Z"), Qt::ISODate);
     const QByteArray json = R"({
         "Timestamp": "2026-12-22T17:00:00+03:00",
         "Valute": {
@@ -367,7 +437,7 @@ void TestAll::parseFiatNominal()
 
 void TestAll::parseFiatSkipsBadEntries()
 {
-    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-23T12:00:00Z"), Qt::ISODate);
+    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-22T12:00:00Z"), Qt::ISODate);
     const QByteArray json = R"({
         "Valute": {
             "USD": {"CharCode": "USD", "Nominal": 1, "Value": 92.5},
@@ -402,7 +472,7 @@ void TestAll::parseFiatInvalid_data()
 void TestAll::parseFiatInvalid()
 {
     QFETCH(QByteArray, json);
-    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-23T12:00:00Z"), Qt::ISODate);
+    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-22T12:00:00Z"), Qt::ISODate);
     QCOMPARE(int(RateApi::parseFiat(json, ts).size()), 0);
 }
 
@@ -430,6 +500,246 @@ void TestAll::nextBackoff()
     QFETCH(int, expectedMs);
 
     QCOMPARE(RateApi::nextBackoff(currentMs, retryAfterSeconds), expectedMs);
+}
+
+void TestAll::convertValid_data()
+{
+    QTest::addColumn<QString>("from");
+    QTest::addColumn<QString>("to");
+    QTest::addColumn<double>("amount");
+    QTest::addColumn<double>("expected");
+
+    QTest::newRow("usd to rub") << QStringLiteral("USD") << QStringLiteral("RUB") << 10.0 << 925.0;
+    QTest::newRow("eur to usd") << QStringLiteral("EUR") << QStringLiteral("USD") << 100.0 << 100.0 * (100.0 / 92.5);
+    QTest::newRow("btc to usd") << QStringLiteral("BTC") << QStringLiteral("USD") << 2.0 << 90730.0;
+    QTest::newRow("btc to rub") << QStringLiteral("BTC") << QStringLiteral("RUB") << 1.0 << 45365.0 * 92.5;
+    QTest::newRow("same symbol") << QStringLiteral("USD") << QStringLiteral("USD") << 5.0 << 5.0;
+    QTest::newRow("lowercase") << QStringLiteral("usd") << QStringLiteral("rub") << 10.0 << 925.0;
+}
+
+void TestAll::convertValid()
+{
+    QFETCH(QString, from);
+    QFETCH(QString, to);
+    QFETCH(double, amount);
+    QFETCH(double, expected);
+
+    double result = 0.0;
+    QString error;
+    QVERIFY(Server::convert(sampleQuotes(), from, to, amount, result, error));
+    QVERIFY(error.isEmpty());
+    QVERIFY(qAbs(result - expected) <= 1e-9 * qMax(1.0, qAbs(expected)));
+}
+
+void TestAll::convertInvalid_data()
+{
+    QTest::addColumn<QString>("from");
+    QTest::addColumn<QString>("to");
+    QTest::addColumn<double>("amount");
+
+    QTest::newRow("zero amount") << QStringLiteral("USD") << QStringLiteral("RUB") << 0.0;
+    QTest::newRow("negative amount") << QStringLiteral("USD") << QStringLiteral("RUB") << -5.0;
+    QTest::newRow("infinite amount") << QStringLiteral("USD") << QStringLiteral("RUB") << std::numeric_limits<double>::infinity();
+    QTest::newRow("unknown from") << QStringLiteral("XXX") << QStringLiteral("RUB") << 1.0;
+    QTest::newRow("unknown to") << QStringLiteral("USD") << QStringLiteral("XXX") << 1.0;
+    QTest::newRow("empty from") << QString() << QStringLiteral("RUB") << 1.0;
+    QTest::newRow("zero target rate") << QStringLiteral("USD") << QStringLiteral("ZERO") << 1.0;
+}
+
+void TestAll::convertInvalid()
+{
+    QFETCH(QString, from);
+    QFETCH(QString, to);
+    QFETCH(double, amount);
+
+    double result = 0.0;
+    QString error;
+    QVERIFY(!Server::convert(sampleQuotes(), from, to, amount, result, error));
+    QVERIFY(!error.isEmpty());
+}
+
+void TestAll::applyQuotesHistory()
+{
+    const QDateTime t0 = QDateTime::fromString(QStringLiteral("2026-12-22T12:00:00Z"), Qt::ISODate);
+
+    Quote btc;
+    btc.symbol = QStringLiteral("BTC");
+    btc.usd = 45365.0;
+    btc.rub = 3742589.0;
+    btc.ts = t0;
+
+    Server server;
+    server.applyQuotes(QVector<Quote>{btc});
+
+    btc.usd = 45400.0;
+    btc.ts = t0.addSecs(120);
+    server.applyQuotes(QVector<Quote>{btc});
+
+    RateMessage message;
+    QVERIFY(Protocol::decodeMessage(
+        server.handleRequest(Protocol::encodeHistoryRequest(QStringLiteral("BTC"))), message));
+    QCOMPARE(message.type, QStringLiteral("history"));
+    QCOMPARE(message.symbol, QStringLiteral("BTC"));
+    QCOMPARE(int(message.points.size()), 2);
+    QCOMPARE(message.points[0].first, t0);
+    QVERIFY(qAbs(message.points[0].second - 45365.0) < 1e-9);
+    QVERIFY(qAbs(message.points[1].second - 45400.0) < 1e-9);
+
+    QVERIFY(Protocol::decodeMessage(
+        server.handleRequest(Protocol::encodeRatesRequest()), message));
+    QCOMPARE(int(message.quotes.size()), 1);
+    QVERIFY(qAbs(message.quotes[0].usd - 45400.0) < 1e-9);
+}
+
+void TestAll::historyTrimmed()
+{
+    const QDateTime t0 = QDateTime::fromString(QStringLiteral("2026-12-22T12:00:00Z"), Qt::ISODate);
+
+    Server server;
+    for (int i = 0; i < Server::MaxHistoryPoints + 10; ++i) {
+        Quote quote;
+        quote.symbol = QStringLiteral("BTC");
+        quote.usd = 100.0 + i;
+        quote.rub = 9000.0;
+        quote.ts = t0.addSecs(i * 120);
+        server.applyQuotes(QVector<Quote>{quote});
+    }
+
+    RateMessage message;
+    QVERIFY(Protocol::decodeMessage(
+        server.handleRequest(Protocol::encodeHistoryRequest(QStringLiteral("BTC"))), message));
+    QCOMPARE(int(message.points.size()), Server::MaxHistoryPoints);
+    QCOMPARE(message.points.first().first, t0.addSecs(10 * 120));
+    QVERIFY(qAbs(message.points.last().second - 229.0) < 1e-9);
+}
+
+void TestAll::dispatchEmptyRates()
+{
+    Server server;
+    RateMessage message;
+    QVERIFY(Protocol::decodeMessage(
+        server.handleRequest(Protocol::encodeRatesRequest()), message));
+    QCOMPARE(message.type, QStringLiteral("rates"));
+    QCOMPARE(int(message.quotes.size()), 0);
+}
+
+void TestAll::dispatchSortedQuotes()
+{
+    const QHash<QString, Quote> quotes = sampleQuotes();
+    QVector<Quote> batch;
+    for (const Quote &quote : quotes)
+        batch.append(quote);
+
+    Server server;
+    server.applyQuotes(batch);
+
+    RateMessage message;
+    QVERIFY(Protocol::decodeMessage(
+        server.handleRequest(Protocol::encodeRatesRequest()), message));
+    QCOMPARE(int(message.quotes.size()), 4);
+
+    QStringList symbols;
+    for (const Quote &quote : message.quotes)
+        symbols.append(quote.symbol);
+    QCOMPARE(symbols, QStringList({"BTC", "EUR", "RUB", "USD"}));
+}
+
+void TestAll::dispatchConvert()
+{
+    const QHash<QString, Quote> quotes = sampleQuotes();
+
+    Server server;
+    server.applyQuotes(QVector<Quote>{quotes.value(QStringLiteral("USD")),
+                                      quotes.value(QStringLiteral("RUB"))});
+
+    RateMessage message;
+    QVERIFY(Protocol::decodeMessage(
+        server.handleRequest(Protocol::encodeConvertRequest(
+            QStringLiteral("USD"), QStringLiteral("RUB"), 10.0)), message));
+    QCOMPARE(message.type, QStringLiteral("convert"));
+    QVERIFY(qAbs(message.result - 925.0) < 1e-6);
+}
+
+void TestAll::dispatchErrors_data()
+{
+    QTest::addColumn<QByteArray>("line");
+
+    QTest::newRow("garbage") << QByteArray("not json");
+    QTest::newRow("unknown cmd") << QByteArray(R"({"cmd":"ping"})");
+    QTest::newRow("history unknown symbol")
+        << Protocol::encodeHistoryRequest(QStringLiteral("XXX"));
+    QTest::newRow("convert unknown symbol")
+        << Protocol::encodeConvertRequest(QStringLiteral("XXX"), QStringLiteral("RUB"), 1.0);
+    QTest::newRow("convert zero amount")
+        << Protocol::encodeConvertRequest(QStringLiteral("USD"), QStringLiteral("RUB"), 0.0);
+}
+
+void TestAll::dispatchErrors()
+{
+    QFETCH(QByteArray, line);
+
+    const QHash<QString, Quote> quotes = sampleQuotes();
+    Server server;
+    server.applyQuotes(QVector<Quote>{quotes.value(QStringLiteral("USD")),
+                                      quotes.value(QStringLiteral("RUB"))});
+
+    RateMessage message;
+    QVERIFY(Protocol::decodeMessage(server.handleRequest(line), message));
+    QCOMPARE(message.type, QStringLiteral("error"));
+    QVERIFY(!message.msg.isEmpty());
+}
+
+void TestAll::tcpRoundTrip()
+{
+    Server server;
+    QVERIFY(server.listen(0));
+    QVERIFY(server.port() != 0);
+
+    const QHash<QString, Quote> quotes = sampleQuotes();
+    server.applyQuotes(QVector<Quote>{quotes.value(QStringLiteral("USD")),
+                                      quotes.value(QStringLiteral("RUB"))});
+
+    QTcpSocket socket;
+    socket.connectToHost(QHostAddress::LocalHost, server.port());
+    QVERIFY(socket.waitForConnected(3000));
+
+    QVERIFY(sendMessage(socket, Protocol::encodeRatesRequest()));
+    RateMessage message;
+    QVERIFY(readMessage(socket, message));
+    QCOMPARE(message.type, QStringLiteral("rates"));
+    QCOMPARE(int(message.quotes.size()), 2);
+
+    QVERIFY(sendMessage(socket, Protocol::encodeConvertRequest(
+                                    QStringLiteral("USD"), QStringLiteral("RUB"), 10.0)));
+    QVERIFY(readMessage(socket, message));
+    QCOMPARE(message.type, QStringLiteral("convert"));
+    QVERIFY(qAbs(message.result - 925.0) < 1e-6);
+
+    QVERIFY(sendMessage(socket, QByteArray("garbage\n")));
+    QVERIFY(readMessage(socket, message));
+    QCOMPARE(message.type, QStringLiteral("error"));
+}
+
+void TestAll::tcpBroadcast()
+{
+    Server server;
+    QVERIFY(server.listen(0));
+
+    QTcpSocket socket;
+    socket.connectToHost(QHostAddress::LocalHost, server.port());
+    QVERIFY(socket.waitForConnected(3000));
+
+    QVERIFY(sendMessage(socket, Protocol::encodeRatesRequest()));
+    RateMessage message;
+    QVERIFY(readMessage(socket, message));
+    QCOMPARE(int(message.quotes.size()), 0);
+
+    server.applyQuotes(QVector<Quote>{sampleQuotes().value(QStringLiteral("BTC"))});
+
+    QVERIFY(readMessage(socket, message));
+    QCOMPARE(message.type, QStringLiteral("rates"));
+    QCOMPARE(int(message.quotes.size()), 1);
+    QCOMPARE(message.quotes[0].symbol, QStringLiteral("BTC"));
 }
 
 QTEST_GUILESS_MAIN(TestAll)

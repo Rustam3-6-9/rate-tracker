@@ -16,9 +16,14 @@ add_library(core STATIC
     common/Protocol.cpp
     server/RateApi.h
     server/RateApi.cpp
+    server/Server.h
+    server/Server.cpp
 )
 target_include_directories(core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(core PUBLIC Qt6::Core Qt6::Network)
+
+add_executable(server server/main.cpp)
+target_link_libraries(server PRIVATE core)
 
 add_executable(tests
     tests/test_all.h

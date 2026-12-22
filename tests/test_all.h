@@ -37,4 +37,17 @@ private slots:
     void parseFiatInvalid();
     void nextBackoff_data();
     void nextBackoff();
+    void convertValid_data();
+    void convertValid();
+    void convertInvalid_data();
+    void convertInvalid();
+    void applyQuotesHistory();
+    void historyTrimmed();
+    void dispatchEmptyRates();
+    void dispatchSortedQuotes();
+    void dispatchConvert();
+    void dispatchErrors_data();
+    void dispatchErrors();
+    void tcpRoundTrip();
+    void tcpBroadcast();
 };
