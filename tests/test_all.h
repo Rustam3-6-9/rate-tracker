@@ -2,7 +2,7 @@
 
 #include <QObject>
 
-class TestProtocol : public QObject
+class TestAll : public QObject
 {
     Q_OBJECT
 
@@ -27,4 +27,14 @@ private slots:
     void decodeMessageInvalid();
     void messagesAreSingleLine();
     void escapedNewlines();
+    void parseCryptoValid();
+    void parseCryptoSkipsBadEntries();
+    void parseCryptoInvalid_data();
+    void parseCryptoInvalid();
+    void parseFiatNominal();
+    void parseFiatSkipsBadEntries();
+    void parseFiatInvalid_data();
+    void parseFiatInvalid();
+    void nextBackoff_data();
+    void nextBackoff();
 };

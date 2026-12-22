@@ -3,13 +3,23 @@
 #include <QtTest>
 #include <QStringList>
 #include "common/Protocol.h"
+#include "server/RateApi.h"
 
-void TestProtocol::initTestCase() {}
-void TestProtocol::cleanupTestCase() {}
-void TestProtocol::init() {}
-void TestProtocol::cleanup() {}
+static Quote findQuote(const QVector<Quote> &quotes, const QString &symbol)
+{
+    for (const Quote &quote : quotes) {
+        if (quote.symbol == symbol)
+            return quote;
+    }
+    return Quote();
+}
 
-void TestProtocol::takeLines_data()
+void TestAll::initTestCase() {}
+void TestAll::cleanupTestCase() {}
+void TestAll::init() {}
+void TestAll::cleanup() {}
+
+void TestAll::takeLines_data()
 {
     QTest::addColumn<QByteArray>("input");
     QTest::addColumn<QStringList>("lines");
@@ -25,7 +35,7 @@ void TestProtocol::takeLines_data()
     QTest::newRow("spaces only") << QByteArray("   \nabc\n") << QStringList{"abc"} << QByteArray("");
 }
 
-void TestProtocol::takeLines()
+void TestAll::takeLines()
 {
     QFETCH(QByteArray, input);
     QFETCH(QStringList, lines);
@@ -46,7 +56,7 @@ void TestProtocol::takeLines()
     QCOMPARE(buffer, before);
 }
 
-void TestProtocol::requestRoundTrip_data()
+void TestAll::requestRoundTrip_data()
 {
     QTest::addColumn<QString>("cmd");
     QTest::addColumn<QString>("symbol");
@@ -60,7 +70,7 @@ void TestProtocol::requestRoundTrip_data()
     QTest::newRow("convert fiat") << QStringLiteral("convert") << QString() << QStringLiteral("USD") << QStringLiteral("EUR") << 100.0;
 }
 
-void TestProtocol::requestRoundTrip()
+void TestAll::requestRoundTrip()
 {
     QFETCH(QString, cmd);
     QFETCH(QString, symbol);
@@ -87,7 +97,7 @@ void TestProtocol::requestRoundTrip()
     QVERIFY(qAbs(request.amount - amount) < 1e-9);
 }
 
-void TestProtocol::decodeRequestInvalid_data()
+void TestAll::decodeRequestInvalid_data()
 {
     QTest::addColumn<QByteArray>("line");
 
@@ -107,14 +117,14 @@ void TestProtocol::decodeRequestInvalid_data()
     QTest::newRow("convert amount infinite") << QByteArray(R"({"cmd":"convert","from":"BTC","to":"RUB","amount":1e400})");
 }
 
-void TestProtocol::decodeRequestInvalid()
+void TestAll::decodeRequestInvalid()
 {
     QFETCH(QByteArray, line);
     RateRequest request;
     QVERIFY(!Protocol::decodeRequest(line, request));
 }
 
-void TestProtocol::ratesRoundTrip()
+void TestAll::ratesRoundTrip()
 {
     const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-22T12:00:00Z"), Qt::ISODate);
 
@@ -146,7 +156,7 @@ void TestProtocol::ratesRoundTrip()
     QVERIFY(qAbs(message.quotes[1].rub - eur.rub) < 1e-12);
 }
 
-void TestProtocol::emptyRates()
+void TestAll::emptyRates()
 {
     const QByteArray line = Protocol::encodeRates(QVector<Quote>{});
     RateMessage message;
@@ -155,7 +165,7 @@ void TestProtocol::emptyRates()
     QCOMPARE(int(message.quotes.size()), 0);
 }
 
-void TestProtocol::historyRoundTrip()
+void TestAll::historyRoundTrip()
 {
     const QDateTime t0 = QDateTime::fromString(QStringLiteral("2026-12-22T12:00:00Z"), Qt::ISODate);
     const QVector<QPair<QDateTime, double>> points{
@@ -176,7 +186,7 @@ void TestProtocol::historyRoundTrip()
     }
 }
 
-void TestProtocol::convertRoundTrip()
+void TestAll::convertRoundTrip()
 {
     const QByteArray line = Protocol::encodeConvert(17800000.0);
     RateMessage message;
@@ -185,7 +195,7 @@ void TestProtocol::convertRoundTrip()
     QVERIFY(qAbs(message.result - 17800000.0) < 1e-6);
 }
 
-void TestProtocol::errorRoundTrip()
+void TestAll::errorRoundTrip()
 {
     const QByteArray line = Protocol::encodeError(QStringLiteral("unknown symbol"));
     RateMessage message;
@@ -194,7 +204,7 @@ void TestProtocol::errorRoundTrip()
     QCOMPARE(message.msg, QStringLiteral("unknown symbol"));
 }
 
-void TestProtocol::decodeMessageInvalid_data()
+void TestAll::decodeMessageInvalid_data()
 {
     QTest::addColumn<QByteArray>("line");
 
@@ -213,14 +223,14 @@ void TestProtocol::decodeMessageInvalid_data()
     QTest::newRow("error no msg") << QByteArray(R"({"type":"error"})");
 }
 
-void TestProtocol::decodeMessageInvalid()
+void TestAll::decodeMessageInvalid()
 {
     QFETCH(QByteArray, line);
     RateMessage message;
     QVERIFY(!Protocol::decodeMessage(line, message));
 }
 
-void TestProtocol::messagesAreSingleLine()
+void TestAll::messagesAreSingleLine()
 {
     Quote quote;
     quote.symbol = QStringLiteral("BTC");
@@ -250,7 +260,7 @@ void TestProtocol::messagesAreSingleLine()
     QCOMPARE(message.type, QStringLiteral("error"));
 }
 
-void TestProtocol::escapedNewlines()
+void TestAll::escapedNewlines()
 {
     const QString text = QStringLiteral("line1\nline2\r\nline3");
     const QByteArray line = Protocol::encodeError(text);
@@ -261,4 +271,165 @@ void TestProtocol::escapedNewlines()
     QCOMPARE(message.msg, text);
 }
 
-QTEST_GUILESS_MAIN(TestProtocol)
+void TestAll::parseCryptoValid()
+{
+    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-23T12:00:00Z"), Qt::ISODate);
+    const QByteArray json = R"({
+        "bitcoin": {"usd": 45365, "rub": 3742589},
+        "ethereum": {"usd": 1474.79, "rub": 121670},
+        "solana": {"usd": 57.46, "rub": 4740.42}
+    })";
+
+    const QVector<Quote> quotes = RateApi::parseCrypto(json, ts);
+    QCOMPARE(int(quotes.size()), 3);
+    QCOMPARE(quotes[0].symbol, QStringLiteral("BTC"));
+    QCOMPARE(quotes[1].symbol, QStringLiteral("ETH"));
+    QCOMPARE(quotes[2].symbol, QStringLiteral("SOL"));
+    QVERIFY(qAbs(quotes[0].usd - 45365.0) < 1e-9);
+    QVERIFY(qAbs(quotes[0].rub - 3742589.0) < 1e-6);
+    QVERIFY(qAbs(quotes[1].usd - 1474.79) < 1e-9);
+    QVERIFY(qAbs(quotes[2].rub - 4740.42) < 1e-9);
+    QCOMPARE(quotes[0].ts, ts);
+}
+
+void TestAll::parseCryptoSkipsBadEntries()
+{
+    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-23T12:00:00Z"), Qt::ISODate);
+    const QByteArray json = R"({
+        "bitcoin": {"usd": 45365, "rub": 3742589},
+        "dogecoin": {"usd": 0.1, "rub": 8},
+        "ethereum": {"usd": 1474.79},
+        "solana": "oops"
+    })";
+
+    const QVector<Quote> quotes = RateApi::parseCrypto(json, ts);
+    QCOMPARE(int(quotes.size()), 1);
+    QCOMPARE(quotes[0].symbol, QStringLiteral("BTC"));
+}
+
+void TestAll::parseCryptoInvalid_data()
+{
+    QTest::addColumn<QByteArray>("json");
+
+    QTest::newRow("empty") << QByteArray("");
+    QTest::newRow("not json") << QByteArray("not json");
+    QTest::newRow("array") << QByteArray("[]");
+    QTest::newRow("empty object") << QByteArray("{}");
+    QTest::newRow("value not object") << QByteArray(R"({"bitcoin":"oops"})");
+    QTest::newRow("no rub") << QByteArray(R"({"bitcoin":{"usd":1}})");
+    QTest::newRow("usd string") << QByteArray(R"({"bitcoin":{"usd":"1","rub":2}})");
+    QTest::newRow("zero prices") << QByteArray(R"({"bitcoin":{"usd":0,"rub":0}})");
+    QTest::newRow("negative price") << QByteArray(R"({"bitcoin":{"usd":-5,"rub":400}})");
+    QTest::newRow("unknown id") << QByteArray(R"({"dogecoin":{"usd":1,"rub":80}})");
+}
+
+void TestAll::parseCryptoInvalid()
+{
+    QFETCH(QByteArray, json);
+    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-23T12:00:00Z"), Qt::ISODate);
+    QCOMPARE(int(RateApi::parseCrypto(json, ts).size()), 0);
+}
+
+void TestAll::parseFiatNominal()
+{
+    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-23T12:00:00Z"), Qt::ISODate);
+    const QByteArray json = R"({
+        "Timestamp": "2026-12-22T17:00:00+03:00",
+        "Valute": {
+            "USD": {"CharCode": "USD", "Nominal": 1, "Value": 92.5},
+            "EUR": {"CharCode": "EUR", "Nominal": 1, "Value": 100.0},
+            "JPY": {"CharCode": "JPY", "Nominal": 100, "Value": 60.0}
+        }
+    })";
+
+    const QVector<Quote> quotes = RateApi::parseFiat(json, ts);
+    QCOMPARE(int(quotes.size()), 4);
+
+    const Quote usd = findQuote(quotes, QStringLiteral("USD"));
+    QCOMPARE(usd.symbol, QStringLiteral("USD"));
+    QVERIFY(qAbs(usd.rub - 92.5) < 1e-9);
+    QVERIFY(qAbs(usd.usd - 1.0) < 1e-12);
+
+    const Quote eur = findQuote(quotes, QStringLiteral("EUR"));
+    QVERIFY(qAbs(eur.rub - 100.0) < 1e-9);
+    QVERIFY(qAbs(eur.usd - 100.0 / 92.5) < 1e-12);
+
+    const Quote jpy = findQuote(quotes, QStringLiteral("JPY"));
+    QVERIFY(qAbs(jpy.rub - 0.6) < 1e-12);
+    QVERIFY(qAbs(jpy.usd - 0.6 / 92.5) < 1e-12);
+
+    const Quote rub = findQuote(quotes, QStringLiteral("RUB"));
+    QCOMPARE(rub.symbol, QStringLiteral("RUB"));
+    QVERIFY(qAbs(rub.rub - 1.0) < 1e-12);
+    QVERIFY(qAbs(rub.usd - 1.0 / 92.5) < 1e-12);
+    QCOMPARE(jpy.ts, ts);
+}
+
+void TestAll::parseFiatSkipsBadEntries()
+{
+    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-23T12:00:00Z"), Qt::ISODate);
+    const QByteArray json = R"({
+        "Valute": {
+            "USD": {"CharCode": "USD", "Nominal": 1, "Value": 92.5},
+            "BAD1": {"CharCode": "BAD", "Nominal": 0, "Value": 10},
+            "BAD2": {"Nominal": 1, "Value": 10},
+            "BAD3": "oops"
+        }
+    })";
+
+    const QVector<Quote> quotes = RateApi::parseFiat(json, ts);
+    QCOMPARE(int(quotes.size()), 2);
+    QCOMPARE(findQuote(quotes, QStringLiteral("USD")).symbol, QStringLiteral("USD"));
+    QCOMPARE(findQuote(quotes, QStringLiteral("RUB")).symbol, QStringLiteral("RUB"));
+}
+
+void TestAll::parseFiatInvalid_data()
+{
+    QTest::addColumn<QByteArray>("json");
+
+    QTest::newRow("empty") << QByteArray("");
+    QTest::newRow("not json") << QByteArray("not json");
+    QTest::newRow("array") << QByteArray("[]");
+    QTest::newRow("no valute") << QByteArray(R"({"Timestamp":"2026-12-22T17:00:00+03:00"})");
+    QTest::newRow("valute empty") << QByteArray(R"({"Valute":{}})");
+    QTest::newRow("valute array") << QByteArray(R"({"Valute":[]})");
+    QTest::newRow("no usd") << QByteArray(R"({"Valute":{"EUR":{"CharCode":"EUR","Nominal":1,"Value":100}}})");
+    QTest::newRow("usd zero") << QByteArray(R"({"Valute":{"USD":{"CharCode":"USD","Nominal":1,"Value":0}}})");
+    QTest::newRow("usd nominal zero") << QByteArray(R"({"Valute":{"USD":{"CharCode":"USD","Nominal":0,"Value":92.5}}})");
+    QTest::newRow("usd value string") << QByteArray(R"({"Valute":{"USD":{"CharCode":"USD","Nominal":1,"Value":"92.5"}}})");
+}
+
+void TestAll::parseFiatInvalid()
+{
+    QFETCH(QByteArray, json);
+    const QDateTime ts = QDateTime::fromString(QStringLiteral("2026-12-23T12:00:00Z"), Qt::ISODate);
+    QCOMPARE(int(RateApi::parseFiat(json, ts).size()), 0);
+}
+
+void TestAll::nextBackoff_data()
+{
+    QTest::addColumn<int>("currentMs");
+    QTest::addColumn<int>("retryAfterSeconds");
+    QTest::addColumn<int>("expectedMs");
+
+    QTest::newRow("first") << 120000 << 0 << 240000;
+    QTest::newRow("second") << 240000 << 0 << 480000;
+    QTest::newRow("cap") << 480000 << 0 << 900000;
+    QTest::newRow("at cap") << 900000 << 0 << 900000;
+    QTest::newRow("zero current") << 0 << 0 << 120000;
+    QTest::newRow("below base") << 60000 << 0 << 120000;
+    QTest::newRow("retry after smaller") << 120000 << 30 << 240000;
+    QTest::newRow("retry after larger") << 120000 << 600 << 600000;
+    QTest::newRow("retry after clamped") << 900000 << 7200 << 3600000;
+}
+
+void TestAll::nextBackoff()
+{
+    QFETCH(int, currentMs);
+    QFETCH(int, retryAfterSeconds);
+    QFETCH(int, expectedMs);
+
+    QCOMPARE(RateApi::nextBackoff(currentMs, retryAfterSeconds), expectedMs);
+}
+
+QTEST_GUILESS_MAIN(TestAll)

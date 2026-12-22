@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Network Test)
 
 option(COVERAGE "Enable gcov coverage" OFF)
 
@@ -14,9 +14,11 @@ enable_testing()
 add_library(core STATIC
     common/Protocol.h
     common/Protocol.cpp
+    server/RateApi.h
+    server/RateApi.cpp
 )
 target_include_directories(core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(core PUBLIC Qt6::Core)
+target_link_libraries(core PUBLIC Qt6::Core Qt6::Network)
 
 add_executable(tests
     tests/test_all.h
