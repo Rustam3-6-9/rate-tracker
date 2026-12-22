@@ -6,10 +6,18 @@
 #include <QTcpSocket>
 #include <limits>
 #include <QElapsedTimer>
+#include <QApplication>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QLabel>
+#include <QPushButton>
+#include <QStatusBar>
+#include <QTableWidget>
 #include "common/Protocol.h"
 #include "server/RateApi.h"
 #include "server/Server.h"
 #include "client/Client.h"
+#include "client/MainWindow.h"
 
 static Quote findQuote(const QVector<Quote> &quotes, const QString &symbol)
 {
@@ -840,4 +848,109 @@ void TestAll::clientReconnect()
     QVERIFY(client.isConnected());
 }
 
-QTEST_GUILESS_MAIN(TestAll)
+void TestAll::windowShowsRates()
+{
+    MainWindow window;
+    auto *table = window.findChild<QTableWidget *>(QStringLiteral("table"));
+    auto *from = window.findChild<QComboBox *>(QStringLiteral("from"));
+    auto *to = window.findChild<QComboBox *>(QStringLiteral("to"));
+    auto *convert = window.findChild<QPushButton *>(QStringLiteral("convert"));
+    QVERIFY(table != nullptr);
+    QVERIFY(from != nullptr);
+    QVERIFY(to != nullptr);
+    QVERIFY(convert != nullptr);
+    QVERIFY(!convert->isEnabled());
+
+    const QHash<QString, Quote> quotes = sampleQuotes();
+    RateMessage message;
+    message.type = QStringLiteral("rates");
+    message.quotes = QVector<Quote>{quotes.value(QStringLiteral("BTC")),
+                                    quotes.value(QStringLiteral("EUR")),
+                                    quotes.value(QStringLiteral("USD"))};
+    window.applyMessage(message);
+
+    QCOMPARE(table->rowCount(), 3);
+    QCOMPARE(table->item(0, 0)->text(), QStringLiteral("BTC"));
+    QVERIFY(!table->item(0, 1)->text().isEmpty());
+    QVERIFY(!table->item(0, 3)->text().isEmpty());
+    QCOMPARE(from->count(), 3);
+    QCOMPARE(to->count(), 3);
+    QCOMPARE(table->currentRow(), 0);
+}
+
+void TestAll::windowConvertEndToEnd()
+{
+    Server server;
+    QVERIFY(server.listen(0));
+
+    const QHash<QString, Quote> quotes = sampleQuotes();
+    server.applyQuotes(QVector<Quote>{quotes.value(QStringLiteral("USD")),
+                                      quotes.value(QStringLiteral("RUB"))});
+
+    MainWindow window;
+    window.resize(900, 650);
+    window.show();
+
+    auto *table = window.findChild<QTableWidget *>(QStringLiteral("table"));
+    auto *from = window.findChild<QComboBox *>(QStringLiteral("from"));
+    auto *to = window.findChild<QComboBox *>(QStringLiteral("to"));
+    auto *amount = window.findChild<QDoubleSpinBox *>(QStringLiteral("amount"));
+    auto *convert = window.findChild<QPushButton *>(QStringLiteral("convert"));
+    auto *result = window.findChild<QLabel *>(QStringLiteral("result"));
+    QVERIFY(table && from && to && amount && convert && result);
+
+    window.connectToServer(QStringLiteral("127.0.0.1"), server.port());
+    QTRY_VERIFY_WITH_TIMEOUT(table->rowCount() == 2, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(convert->isEnabled(), 5000);
+
+    from->setCurrentIndex(from->findText(QStringLiteral("USD")));
+    to->setCurrentIndex(to->findText(QStringLiteral("RUB")));
+    amount->setValue(10.0);
+    QTest::mouseClick(convert, Qt::LeftButton);
+
+    QTRY_VERIFY_WITH_TIMEOUT(result->text().contains(QStringLiteral("925")), 5000);
+}
+
+void TestAll::windowChart()
+{
+    const QDateTime t0 = QDateTime::fromString(QStringLiteral("2026-12-23T12:00:00Z"), Qt::ISODate);
+
+    MainWindow window;
+    window.resize(900, 650);
+    window.show();
+    QTest::qWait(100);
+
+    auto *chart = window.findChild<QLabel *>(QStringLiteral("chart"));
+    QVERIFY(chart != nullptr);
+
+    RateMessage rates;
+    rates.type = QStringLiteral("rates");
+    rates.quotes = QVector<Quote>{sampleQuotes().value(QStringLiteral("BTC"))};
+    window.applyMessage(rates);
+
+    RateMessage history;
+    history.type = QStringLiteral("history");
+    history.symbol = QStringLiteral("BTC");
+    history.points = QVector<QPair<QDateTime, double>>{
+                                                        qMakePair(t0, 45000.0),
+                                                        qMakePair(t0.addSecs(120), 45500.0),
+                                                        qMakePair(t0.addSecs(240), 45250.0)};
+    window.applyMessage(history);
+
+    QVERIFY(!chart->pixmap().isNull());
+}
+
+void TestAll::windowError()
+{
+    MainWindow window;
+    window.showError(QStringLiteral("server unavailable"));
+    QCOMPARE(window.statusBar()->currentMessage(), QStringLiteral("server unavailable"));
+
+    RateMessage message;
+    message.type = QStringLiteral("error");
+    message.msg = QStringLiteral("unknown symbol");
+    window.applyMessage(message);
+    QCOMPARE(window.statusBar()->currentMessage(), QStringLiteral("unknown symbol"));
+}
+
+QTEST_MAIN(TestAll)

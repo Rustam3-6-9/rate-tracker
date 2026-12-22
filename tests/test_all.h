@@ -54,4 +54,8 @@ private slots:
     void clientBroadcast();
     void clientNotConnected();
     void clientReconnect();
+    void windowShowsRates();
+    void windowConvertEndToEnd();
+    void windowChart();
+    void windowError();
 };
