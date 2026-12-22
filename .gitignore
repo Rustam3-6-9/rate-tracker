@@ -147,3 +147,6 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Custom added
+.qtcreator/
