@@ -22,6 +22,12 @@ add_library(core STATIC
 target_include_directories(core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(core PUBLIC Qt6::Core Qt6::Network)
 
+add_library(gui STATIC
+    client/Client.h
+    client/Client.cpp
+)
+target_link_libraries(gui PUBLIC core)
+
 add_executable(server server/main.cpp)
 target_link_libraries(server PRIVATE core)
 
@@ -29,12 +35,12 @@ add_executable(tests
     tests/test_all.h
     tests/test_all.cpp
 )
-target_link_libraries(tests PRIVATE core Qt6::Test)
+target_link_libraries(tests PRIVATE core gui Qt6::Test)
 
 add_test(NAME unit COMMAND tests)
 
 if(COVERAGE)
-    foreach(target core tests)
+    foreach(target core gui tests)
         target_compile_options(${target} PRIVATE --coverage -O0 -g)
         target_link_options(${target} PRIVATE --coverage)
     endforeach()

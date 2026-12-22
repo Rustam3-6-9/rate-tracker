@@ -9,6 +9,7 @@
 #include "common/Protocol.h"
 #include "server/RateApi.h"
 #include "server/Server.h"
+#include "client/Client.h"
 
 static Quote findQuote(const QVector<Quote> &quotes, const QString &symbol)
 {
@@ -639,7 +640,8 @@ void TestAll::dispatchSortedQuotes()
     QCOMPARE(int(message.quotes.size()), 4);
 
     QStringList symbols;
-    for (const Quote &quote : message.quotes)
+    const QVector<Quote> &quotesRef = message.quotes;
+    for (const Quote &quote : quotesRef)
         symbols.append(quote.symbol);
     QCOMPARE(symbols, QStringList({"BTC", "EUR", "RUB", "USD"}));
 }
@@ -740,6 +742,102 @@ void TestAll::tcpBroadcast()
     QCOMPARE(message.type, QStringLiteral("rates"));
     QCOMPARE(int(message.quotes.size()), 1);
     QCOMPARE(message.quotes[0].symbol, QStringLiteral("BTC"));
+}
+
+void TestAll::clientRoundTrip()
+{
+    Server server;
+    QVERIFY(server.listen(0));
+
+    const QHash<QString, Quote> quotes = sampleQuotes();
+    server.applyQuotes(QVector<Quote>{quotes.value(QStringLiteral("USD")), quotes.value(QStringLiteral("RUB"))});
+
+    QVector<RateMessage> messages;
+    QString lastError;
+    int connects = 0;
+
+    Client client;
+    connect(&client, &Client::connected, this, [&connects]() { ++connects; });
+    connect(&client, &Client::messageReceived, this,
+            [&messages](const RateMessage &message) { messages.append(message); });
+    connect(&client, &Client::errorOccurred, this,
+            [&lastError](const QString &text) { lastError = text; });
+
+    client.connectToServer(QStringLiteral("127.0.0.1"), server.port());
+    QTRY_VERIFY_WITH_TIMEOUT(connects == 1, 5000);
+    QVERIFY(client.isConnected());
+    QTRY_VERIFY_WITH_TIMEOUT(!messages.isEmpty(), 5000);
+    QCOMPARE(messages.last().type, QStringLiteral("rates"));
+    QCOMPARE(int(messages.last().quotes.size()), 2);
+
+    client.requestConvert(QStringLiteral("USD"), QStringLiteral("RUB"), 10.0);
+    QTRY_VERIFY_WITH_TIMEOUT(messages.size() >= 2, 5000);
+    QCOMPARE(messages.last().type, QStringLiteral("convert"));
+    QVERIFY(qAbs(messages.last().result - 925.0) < 1e-6);
+
+    client.requestHistory(QStringLiteral("XXX"));
+    QTRY_VERIFY_WITH_TIMEOUT(messages.size() >= 3, 5000);
+    QCOMPARE(messages.last().type, QStringLiteral("error"));
+    QVERIFY(lastError.isEmpty());
+}
+
+void TestAll::clientBroadcast()
+{
+    Server server;
+    QVERIFY(server.listen(0));
+
+    QVector<RateMessage> messages;
+
+    Client client;
+    connect(&client, &Client::messageReceived, this,
+            [&messages](const RateMessage &message) { messages.append(message); });
+
+    client.connectToServer(QStringLiteral("127.0.0.1"), server.port());
+    QTRY_VERIFY_WITH_TIMEOUT(!messages.isEmpty(), 5000);
+    QCOMPARE(int(messages.last().quotes.size()), 0);
+
+    server.applyQuotes(QVector<Quote>{sampleQuotes().value(QStringLiteral("BTC"))});
+    QTRY_VERIFY_WITH_TIMEOUT(messages.size() >= 2, 5000);
+    QCOMPARE(messages.last().type, QStringLiteral("rates"));
+    QCOMPARE(int(messages.last().quotes.size()), 1);
+    QCOMPARE(messages.last().quotes[0].symbol, QStringLiteral("BTC"));
+}
+
+void TestAll::clientNotConnected()
+{
+    QString lastError;
+
+    Client client;
+    connect(&client, &Client::errorOccurred, this,
+            [&lastError](const QString &text) { lastError = text; });
+
+    QVERIFY(!client.isConnected());
+    client.requestRates();
+    QVERIFY(!lastError.isEmpty());
+}
+
+void TestAll::clientReconnect()
+{
+    Server server;
+    QVERIFY(server.listen(0));
+
+    int connects = 0;
+    int disconnects = 0;
+
+    Client client;
+    connect(&client, &Client::connected, this, [&connects]() { ++connects; });
+    connect(&client, &Client::disconnected, this, [&disconnects]() { ++disconnects; });
+
+    client.connectToServer(QStringLiteral("127.0.0.1"), server.port());
+    QTRY_VERIFY_WITH_TIMEOUT(connects == 1, 5000);
+
+    client.disconnectFromServer();
+    QTRY_VERIFY_WITH_TIMEOUT(disconnects == 1, 5000);
+    QVERIFY(!client.isConnected());
+
+    client.connectToServer(QStringLiteral("127.0.0.1"), server.port());
+    QTRY_VERIFY_WITH_TIMEOUT(connects == 2, 5000);
+    QVERIFY(client.isConnected());
 }
 
 QTEST_GUILESS_MAIN(TestAll)

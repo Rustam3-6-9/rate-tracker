@@ -50,4 +50,8 @@ private slots:
     void dispatchErrors();
     void tcpRoundTrip();
     void tcpBroadcast();
+    void clientRoundTrip();
+    void clientBroadcast();
+    void clientNotConnected();
+    void clientReconnect();
 };
