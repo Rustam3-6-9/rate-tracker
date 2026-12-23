@@ -19,6 +19,7 @@ class Server : public QObject
 
 public:
     explicit Server(QObject *parent = nullptr);
+    ~Server() override;
 
     static constexpr quint16 DefaultPort = 9000;
     static constexpr int MaxHistoryPoints = 120;

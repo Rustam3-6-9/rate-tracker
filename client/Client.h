@@ -14,6 +14,7 @@ class Client : public QObject
 
 public:
     explicit Client(QObject *parent = nullptr);
+    ~Client() override;
 
     static constexpr int ReconnectIntervalMs = 3000;
 

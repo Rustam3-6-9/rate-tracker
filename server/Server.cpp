@@ -15,6 +15,14 @@ Server::Server(QObject *parent)
     });
 }
 
+Server::~Server()
+{
+    for (QTcpSocket *socket : m_buffers.keys())
+        socket->disconnect(this);
+    m_server.disconnect(this);
+    m_api.disconnect(this);
+}
+
 bool Server::listen(quint16 port)
 {
     return m_server.listen(QHostAddress::LocalHost, port);

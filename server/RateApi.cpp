@@ -16,6 +16,11 @@ RateApi::RateApi(QObject *parent)
     connect(&m_cryptoTimer, &QTimer::timeout, this, &RateApi::fetchCrypto);
 }
 
+RateApi::~RateApi()
+{
+    m_nam.disconnect(this);
+}
+
 void RateApi::start()
 {
     m_fiatTimer.start(BaseIntervalMs);

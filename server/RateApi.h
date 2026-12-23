@@ -19,6 +19,7 @@ class RateApi : public QObject
 
 public:
     explicit RateApi(QObject *parent = nullptr);
+    ~RateApi() override;
 
     static constexpr int BaseIntervalMs = 120000;
     static constexpr int MaxIntervalMs = 900000;

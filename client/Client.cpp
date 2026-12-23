@@ -15,6 +15,12 @@ Client::Client(QObject *parent)
     });
 }
 
+Client::~Client()
+{
+    m_socket.disconnect(this);
+    m_reconnectTimer.disconnect(this);
+}
+
 void Client::connectToServer(const QString &host, quint16 port)
 {
     m_host = host;
