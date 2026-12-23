@@ -112,6 +112,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     updateChart();
 }
 
+MainWindow::~MainWindow()
+{
+    m_table->disconnect(this);
+    m_connectButton->disconnect(this);
+    m_disconnectButton->disconnect(this);
+    m_convertButton->disconnect(this);
+}
+
 void MainWindow::connectToServer(const QString &host, quint16 port)
 {
     m_host->setText(host);

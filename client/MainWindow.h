@@ -22,6 +22,8 @@ class MainWindow : public QMainWindow
 public:
     explicit MainWindow(QWidget *parent = nullptr);
 
+    ~MainWindow() override;
+
     static constexpr quint16 DefaultPort = 9000;
 
     void connectToServer(const QString &host, quint16 port);

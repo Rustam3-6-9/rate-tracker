@@ -58,4 +58,6 @@ private slots:
     void windowConvertEndToEnd();
     void windowChart();
     void windowError();
+    void windowConnectButtons();
+    void clientSignalsSpy();
 };

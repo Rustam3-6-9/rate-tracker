@@ -7,6 +7,7 @@
 #include <QPair>
 #include <QString>
 #include <QVector>
+#include <QMetaType>
 
 struct Quote
 {
@@ -15,6 +16,7 @@ struct Quote
     double rub = 0.0;
     QDateTime ts;
 };
+Q_DECLARE_METATYPE(Quote)
 
 struct RateRequest
 {
@@ -34,6 +36,7 @@ struct RateMessage
     double result = 0.0;
     QString msg;
 };
+Q_DECLARE_METATYPE(RateMessage)
 
 class Protocol
 {

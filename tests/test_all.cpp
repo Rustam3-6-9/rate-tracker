@@ -13,6 +13,8 @@
 #include <QPushButton>
 #include <QStatusBar>
 #include <QTableWidget>
+#include <QLineEdit>
+#include <QSpinBox>
 #include "common/Protocol.h"
 #include "server/RateApi.h"
 #include "server/Server.h"
@@ -93,7 +95,11 @@ static bool readMessage(QTcpSocket &socket, RateMessage &message)
     return false;
 }
 
-void TestAll::initTestCase() {}
+void TestAll::initTestCase()
+{
+    qRegisterMetaType<Quote>("Quote");
+    qRegisterMetaType<RateMessage>("RateMessage");
+}
 void TestAll::cleanupTestCase() {}
 void TestAll::init() {}
 void TestAll::cleanup() {}
@@ -927,6 +933,7 @@ void TestAll::windowChart()
     rates.type = QStringLiteral("rates");
     rates.quotes = QVector<Quote>{sampleQuotes().value(QStringLiteral("BTC"))};
     window.applyMessage(rates);
+    const qint64 before = chart->pixmap().cacheKey();
 
     RateMessage history;
     history.type = QStringLiteral("history");
@@ -938,6 +945,7 @@ void TestAll::windowChart()
     window.applyMessage(history);
 
     QVERIFY(!chart->pixmap().isNull());
+    QVERIFY(chart->pixmap().cacheKey() != before);
 }
 
 void TestAll::windowError()
@@ -951,6 +959,67 @@ void TestAll::windowError()
     message.msg = QStringLiteral("unknown symbol");
     window.applyMessage(message);
     QCOMPARE(window.statusBar()->currentMessage(), QStringLiteral("unknown symbol"));
+}
+
+void TestAll::windowConnectButtons()
+{
+    Server server;
+    QVERIFY(server.listen(0));
+    server.applyQuotes(QVector<Quote>{sampleQuotes().value(QStringLiteral("USD"))});
+
+    MainWindow window;
+    auto *host = window.findChild<QLineEdit *>(QStringLiteral("host"));
+    auto *port = window.findChild<QSpinBox *>(QStringLiteral("port"));
+    auto *connectButton = window.findChild<QPushButton *>(QStringLiteral("connect"));
+    auto *disconnectButton = window.findChild<QPushButton *>(QStringLiteral("disconnect"));
+    auto *table = window.findChild<QTableWidget *>(QStringLiteral("table"));
+    QVERIFY(host && port && connectButton && disconnectButton && table);
+
+    host->setText(QStringLiteral("127.0.0.1"));
+    port->setValue(server.port());
+    QTest::mouseClick(connectButton, Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(table->rowCount() == 1, 5000);
+
+    QTest::mouseClick(disconnectButton, Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.statusBar()->currentMessage() == QStringLiteral("Disconnected"), 5000);
+}
+
+void TestAll::clientSignalsSpy()
+{
+    Server server;
+    QVERIFY(server.listen(0));
+    server.applyQuotes(QVector<Quote>{sampleQuotes().value(QStringLiteral("USD"))});
+
+    Client client;
+    QSignalSpy connectedSpy(&client, &Client::connected);
+    QSignalSpy messageSpy(&client, &Client::messageReceived);
+    QSignalSpy errorSpy(&client, &Client::errorOccurred);
+    QSignalSpy disconnectSpy(&client, &Client::disconnected);
+    QVERIFY(connectedSpy.isValid());
+    QVERIFY(messageSpy.isValid());
+    QVERIFY(errorSpy.isValid());
+    QVERIFY(disconnectSpy.isValid());
+
+    client.connectToServer(QStringLiteral("127.0.0.1"), server.port());
+    QVERIFY(connectedSpy.wait(5000));
+    QCOMPARE(connectedSpy.count(), 1);
+
+    QVERIFY(messageSpy.wait(5000));
+    const RateMessage message = messageSpy.at(0).at(0).value<RateMessage>();
+    QCOMPARE(message.type, QStringLiteral("rates"));
+    QCOMPARE(int(message.quotes.size()), 1);
+    QCOMPARE(message.quotes[0].symbol, QStringLiteral("USD"));
+
+    const int errorsBefore = errorSpy.count();
+
+    client.disconnectFromServer();
+    QTRY_VERIFY_WITH_TIMEOUT(disconnectSpy.count() == 1, 5000);
+    QVERIFY(!client.isConnected());
+
+    client.requestRates();
+    QCOMPARE(errorSpy.count(), errorsBefore + 1);
+    QCOMPARE(errorSpy.last().at(0).toString(), QStringLiteral("not connected to server"));
 }
 
 QTEST_MAIN(TestAll)
